@@ -57,6 +57,9 @@ void Radar_Start(void)
 		//wait for ADC to get ready
 	}
 
+	//arm ADC for TIM6 external trigger
+	ADC1->CR |= (1UL << 2);
+
 	//reset and clear TIM6 status reg
 	TIM6->CNT = 0;
 	TIM6->SR &= ~(1UL << 0);

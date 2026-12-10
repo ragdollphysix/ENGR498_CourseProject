@@ -24,7 +24,7 @@
 /* USER CODE BEGIN Includes */
 #include "phase_tracker.h"
 #include "radar.h"
-
+#include "radarDMA.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -76,8 +76,11 @@ const osThreadAttr_t myTask02_attributes = {
 };
 /* USER CODE BEGIN PV */
 
-volatile uint16_t radar_test_i;
-volatile uint16_t radar_test_q;
+PhaseTracker phase_tracker;
+
+volatile uint16_t radar_test_i = 0;
+volatile uint16_t radar_test_q = 0;
+volatile float radar_test_displacement_mm;
 
 /* USER CODE END PV */
 
@@ -137,7 +140,6 @@ int main(void)
   MX_USART1_UART_Init();
   MX_DAC1_Init();
   MX_TIM6_Init();
-
   /* USER CODE BEGIN 2 */
 
   Radar_init();
@@ -303,7 +305,7 @@ static void MX_ADC1_Init(void)
   */
   sConfig.Channel = ADC_CHANNEL_1;
   sConfig.Rank = ADC_REGULAR_RANK_1;
-  sConfig.SamplingTime = ADC_SAMPLETIME_2CYCLES_5;
+  sConfig.SamplingTime = ADC_SAMPLETIME_47CYCLES_5;
   sConfig.SingleDiff = ADC_SINGLE_ENDED;
   sConfig.OffsetNumber = ADC_OFFSET_NONE;
   sConfig.Offset = 0;
@@ -314,6 +316,7 @@ static void MX_ADC1_Init(void)
 
   /** Configure Regular Channel
   */
+  sConfig.Channel = ADC_CHANNEL_2;
   sConfig.Rank = ADC_REGULAR_RANK_2;
   if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
   {
@@ -570,30 +573,63 @@ void StartDefaultTask(void *argument)
 /* USER CODE END Header_StartTask02 */
 void StartTask02(void *argument)
 {
-    volatile uint16_t *radar_buffer;
+  /* USER CODE BEGIN StartTask02 */
+  /* Infinite loop */
+	volatile uint16_t *radar_buffer;
 
-    radar_buffer = Radar_GetAdcBuffer();
+	uint16_t remaining;
+	uint16_t completed_samples;
+	uint16_t write_pair_index;
+	uint16_t next_pair_index = 0;
 
-    /*
-     * Start DMA, ADC1, and TIM6.
-     */
-    Radar_Start();
+	const uint16_t pair_count = RADAR_ADC_BUFFER_LENGTH / 2;
 
-    for (;;)
-    {
-        /*
-         * The buffer format is:
-         *
-         * buffer[0] = I
-         * buffer[1] = Q
-         * buffer[2] = I
-         * buffer[3] = Q
-         */
-        radar_test_i = radar_buffer[0];
-        radar_test_q = radar_buffer[1];
+	radar_buffer = Radar_GetAdcBuffer();
 
-        osDelay(100);
-    }
+	//temporary offsets - THESE ARE EYEBALLED
+	PhaseTracker_init(&phase_tracker, 250.0f, 250.0f);
+	Radar_Start();
+
+	for(;;)
+	{
+
+		//CNDTR contains number of trasnfers remaining
+		remaining = DMA1_Channel1->CNDTR;
+
+		//determine number of copleted ADC samples
+		completed_samples = RADAR_ADC_BUFFER_LENGTH - remaining;
+
+		//ignore possible half-pairs
+		completed_samples &= ~1UL;
+
+		//determine which IQ pair DMA will write next
+		write_pair_index = (completed_samples / 2) % pair_count;
+
+		//process every new pair since previous task iteration
+		while (next_pair_index != write_pair_index)
+		{
+			uint16_t buffer_index = 2 * next_pair_index;
+			uint16_t i_sample = radar_buffer[buffer_index];
+			uint16_t q_sample = radar_buffer[buffer_index + 1];
+
+			radar_test_i = i_sample;
+			radar_test_q = q_sample;
+
+			//convert IQ pair into displacement
+			radar_test_displacement_mm = PhaseTracker_process(&phase_tracker, (float)i_sample, (float)q_sample);
+
+			next_pair_index++;
+
+			if(next_pair_index >= pair_count)
+			{
+				next_pair_index = 0;
+			}
+		}
+	}
+
+	osDelay(10);
+
+  /* USER CODE END StartTask02 */
 }
 
 /**

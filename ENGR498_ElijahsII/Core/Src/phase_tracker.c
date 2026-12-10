@@ -10,7 +10,7 @@
 
 #define PI_F 3.14159265359
 #define RADAR_WAVELENGTH_MM 12.4f
-#define MIN_IQ_MAG_SQUARED 0.0001f
+#define MIN_IQ_MAG_SQUARED 1.0f
 
 void PhaseTracker_init(PhaseTracker *tracker,
 		float i_offset,
@@ -45,6 +45,7 @@ float PhaseTracker_process(PhaseTracker *tracker, float current_i, float current
 	current_i -= tracker->i_offset;
 	current_q -= tracker->q_offset;
 	//set IQ values equal to current IQ minus IQ offsets
+
 
 	float magnitude_squared = current_i * current_i + current_q * current_q;
 	//calculate IQ magnitude squared
