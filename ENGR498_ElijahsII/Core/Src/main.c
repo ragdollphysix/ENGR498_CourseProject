@@ -23,6 +23,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "phase_tracker.h"
+#include "radar.h"
 
 /* USER CODE END Includes */
 
@@ -75,17 +76,8 @@ const osThreadAttr_t myTask02_attributes = {
 };
 /* USER CODE BEGIN PV */
 
-PhaseTracker phase_tracker_test;
-
-volatile float test_displacement_0;
-volatile float test_displacement_1;
-volatile float test_displacement_2;
-volatile float test_displacement_3;
-
-volatile float wrap_test_displacement;
-
-volatile float invalid_test_displacement;
-volatile float valid_test_displacement;
+volatile uint16_t radar_test_i;
+volatile uint16_t radar_test_q;
 
 /* USER CODE END PV */
 
@@ -145,25 +137,10 @@ int main(void)
   MX_USART1_UART_Init();
   MX_DAC1_Init();
   MX_TIM6_Init();
+
   /* USER CODE BEGIN 2 */
 
-  PhaseTracker_init(&phase_tracker_test, 0.0f, 0.0f);
-
-  test_displacement_0 = PhaseTracker_process(&phase_tracker_test, 1.000f, 0.000f);
-  test_displacement_1 = PhaseTracker_process(&phase_tracker_test, 0.8660254f, 0.5000000f);
-  test_displacement_2 = PhaseTracker_process(&phase_tracker_test, 0.5000000f, 0.8660254f);
-  test_displacement_3 = PhaseTracker_process(&phase_tracker_test, 0.000f, 1.000f);
-
-  PhaseTracker_reset(&phase_tracker_test);
-
-  PhaseTracker_process(&phase_tracker_test, -0.9998477f, 0.0174524f);
-
-  wrap_test_displacement = PhaseTracker_process(&phase_tracker_test, -0.9998477f, -0.0174524f);
-
-  invalid_test_displacement = PhaseTracker_process(&phase_tracker_test, 0.0f, 0.0f);
-  valid_test_displacement = PhaseTracker_process(&phase_tracker_test, -0.9993908f, -0.0348995f);
-
-  __BKPT(0);
+  Radar_init();
 
   /* USER CODE END 2 */
 
@@ -593,13 +570,30 @@ void StartDefaultTask(void *argument)
 /* USER CODE END Header_StartTask02 */
 void StartTask02(void *argument)
 {
-  /* USER CODE BEGIN StartTask02 */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
-  /* USER CODE END StartTask02 */
+    volatile uint16_t *radar_buffer;
+
+    radar_buffer = Radar_GetAdcBuffer();
+
+    /*
+     * Start DMA, ADC1, and TIM6.
+     */
+    Radar_Start();
+
+    for (;;)
+    {
+        /*
+         * The buffer format is:
+         *
+         * buffer[0] = I
+         * buffer[1] = Q
+         * buffer[2] = I
+         * buffer[3] = Q
+         */
+        radar_test_i = radar_buffer[0];
+        radar_test_q = radar_buffer[1];
+
+        osDelay(100);
+    }
 }
 
 /**

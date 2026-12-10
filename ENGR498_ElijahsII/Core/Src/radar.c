@@ -6,39 +6,89 @@
  */
 
 #include "radar.h"
-#include "main.h"
-
-static uint16_t radar_ADC_buffer[ADC_BUFFER_LENGTH];
-
-extern ADC_HandleTypeDef hadc1;
-extern TIM_HandleTypeDef htim6;
+#include "radarDMA.h"
+#include "stm32l476xx.h"
 
 void Radar_init(void)
 {
-	//enable peripheral clocks
-	RCC->AHB2ENR |= RCC_AHB2ENR_GPIOCEN; //GPIOC
-	RCC->AHB1ENR |= RCC_AHB1ENR_DMA1EN; //DMA
-	RCC->AHB2ENR |= RCC_AHB2ENR_ADCEN; //ADC1
-	RCC->APB1ENR1 |= RCC_APB1ENR1_TIM6EN; //TIM6
+    //make sure ADC is disabled before calibration
+    if (ADC1->CR & (1UL << 0))
+    {
+        ADC1->CR |= (1UL << 1);
 
-	__DSB();
+        while (ADC1->CR & (1UL << 0))
+        {
+            //wait for ADC to disable
+        }
+    }
 
-	//configure PC0 and PC1 as analog input
-	GPIOC->MODER &= ~((3UL << 0*2) | (3UL << 1*2));
-	GPIOC->MODER |= (3UL << 0*2) | (3UL << 1*2);
+    //single ended calibration
+    ADC1->CR &= ~(1UL << 30);
 
-	//disable pullup and pulldown resistors
-	GPIOC->PUPDR &= ~((3UL << 0*2) | (3UL << 1*2));
+    //start ADC calibration
+    ADC1->CR |= (1UL << 31);
 
-	//connect PC0 and PC1 to ADC analog circuit
-	GPIOC->ASCR |= (1UL << 0) | (1UL << 1);
+    while (ADC1->CR & (1UL << 31))
+    {
+        //wait for calibration to finish
+    }
 
-	//configure ADC clock
-	//ADC clock = HCLK / 4
-	//HCLK = 80MHz, ADC clock = 20 MHz
-	ADC123_COMMON->CCR &= ~(3UL << 16);
-	ADC123_COMMON->CCR |= (3UL << 16);
+    //configure DMA
+    RadarDMA_init();
+}
 
+void Radar_Start(void)
+{
+	//enable ADC DMA requests and circular DMA mode
+	ADC1->CFGR &= ~((1UL << 0) | (1UL << 1));
+	ADC1->CFGR |= (1UL << 0) | (1UL << 1);
+
+	//start DMA before allowing ADC conversions
+	RadarDMA_Start();
+
+	//clear ADC ready flag
+	ADC1->ISR = (1UL << 0);
+
+	//enable ADC1
+	ADC1->CR |= (1UL << 0);
+
+	while ((ADC1->ISR & (1UL << 0)) == 0UL)
+	{
+		//wait for ADC to get ready
+	}
+
+	//reset and clear TIM6 status reg
+	TIM6->CNT = 0;
+	TIM6->SR &= ~(1UL << 0);
+
+	//start TIM6
+	TIM6->CR1 |= (1UL << 0);
+}
+
+void Radar_Stop(void)
+{
+	//stop TIM6 first so no new ADC conversions occur
+	TIM6->CR1 &= ~(1UL << 0);
+
+	/*stop active ADC conversions
+	* ADSTART = bit 2
+	* ADSTP = bit 4
+	*/
+	if (ADC1->CR & (1UL << 2))
+	{
+		ADC1->CR |= (1UL << 4);
+
+		while (ADC1->CR & (1UL << 2))
+		{
+			//wait for ADC conversion to stop
+		}
+	}
+
+	/*
+	 * disable ADC1
+	 * ADEN = bit 0
+	 * ADDIS = bit 1
+	 */
 	if (ADC1->CR & (1UL << 0))
 	{
 		ADC1->CR |= (1UL << 1);
@@ -49,15 +99,10 @@ void Radar_init(void)
 		}
 	}
 
-	//exit deep power down mode and enable voltage regulator
-	//ADVREGEN - bit 29
-	//DEEPPWD - bit 28
-	ADC1->CR &= ~(1UL << 29);
-	ADC1->CR |= (1UL << 28);
+	RadarDMA_Stop();
+}
 
-	for (volatile uint32_t delay = 0; delay < 1000; delay++)
-	{
-		//delay to allow voltage regulator to start
-	}
-
+volatile uint16_t *Radar_GetAdcBuffer(void)
+{
+	return RadarDMA_getBuffer();
 }

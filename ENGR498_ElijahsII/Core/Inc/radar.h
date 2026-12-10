@@ -8,12 +8,12 @@
 #ifndef INC_RADAR_H_
 #define INC_RADAR_H_
 
-#define ADC_BUFFER_LENGTH 256U
+#include "stm32l476xx.h"
 
 void Radar_init(void);
 void Radar_Start(void);
 void Radar_Stop(void);
 
-uint16_t *Radar_GetAdcBuffer(void);
+volatile uint16_t *Radar_GetAdcBuffer(void);
 
 #endif /* INC_RADAR_H_ */
