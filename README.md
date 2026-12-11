@@ -8,4 +8,4 @@ Group "Elijah's II"
 - Joshua Howard
 - Gavin Funk, gfunk@sfsu.edu
 
-# Contactless Respiration Monitor with Irregular Breathing Alert
+# Respiration Monitor with Irregular Breathing Alert
