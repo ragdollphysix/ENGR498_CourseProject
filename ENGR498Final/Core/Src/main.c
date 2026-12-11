@@ -568,7 +568,7 @@ void StartSensorTask(void *argument)
       HAL_ADC_PollForConversion(&hadc1, 10);
       sum_i += HAL_ADC_GetValue(&hadc1);        // I
       HAL_ADC_PollForConversion(&hadc1, 10);
-      sum_q += HAL_ADC_GetValue(&hadc1);        // I
+      sum_q += HAL_ADC_GetValue(&hadc1);        // Q
       tick += 5;
       osDelayUntil(tick);
     }
@@ -581,7 +581,7 @@ void StartSensorTask(void *argument)
     q_dc += 0.01f * (q - q_dc);
 
 
-    float chest = PhaseTracker_process(&tracker, i - i_dc, q - q_dc);
+    float chest = PhaseTracker_process(&tracker, i - i_dc, q - q_dc); //movement in mm
 
     // end drift
     drift += 0.06f * (chest - drift);
