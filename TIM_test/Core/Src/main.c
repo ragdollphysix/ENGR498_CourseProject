@@ -45,8 +45,9 @@ TIM_HandleTypeDef htim2;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-uint32_t Alarm_Frequency[12] = {523, 554, 587, 622, 659, 698, 739, 783, 830, 880, 932, 987}; // Ocatve_4 Frequencies (C4->B4)
-uint32_t Index = 0;
+uint32_t Alarm_Frequency[12] = {523, 554, 587, 622, 659, 698, 739, 783, 830, 880, 932, 987};
+							// Alarm Frequencies (C4->B4)
+uint32_t Index = 0;			// To index through different frequencies
 
 //uint8_t NoteIndex = 0;
 
@@ -64,10 +65,10 @@ static void MX_USART2_UART_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-static void Tone(uint32_t Alarm_Frequency, uint32_t Duration) {
-    TIM2->ARR = (1000000UL / Alarm_Frequency) - 1; // Set The PWM Frequency
-    TIM2->CCR1 = (TIM2->ARR >> 1); // Set Duty Cycle 50%
-    HAL_Delay(Duration); // Wait For The Tone Duration
+static void Tone(uint32_t Alarm_Frequency, uint32_t Length) {
+    TIM2->ARR = (1000000UL / Alarm_Frequency) - 1; 		// set frequency
+    TIM2->CCR1 = (TIM2->ARR / 2); 						// set Duty 50%
+    HAL_Delay(Length); 									// Wait for length
 }
 /* USER CODE END 0 */
 
@@ -103,7 +104,7 @@ int main(void)
   MX_TIM2_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-  Tone(Alarm_Frequency[Index], 50);
+  Tone(Alarm_Frequency[Index], 50);		// Start of alarm
 
   /* USER CODE END 2 */
 
@@ -115,17 +116,19 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
 	  // Code for alarm enable disable
-	  if(HAL_GPIO_ReadPin (GPIOA, GPIO_PIN_8)) {
-		  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
-		  Tone(Alarm_Frequency[Index++], 50);
+	  if(HAL_GPIO_ReadPin (GPIOA, GPIO_PIN_8)) {				// if button read is high
+		  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);	// Turn off LED
+		  Tone(Alarm_Frequency[Index++], 50);					// play next tone for 50 us
 		  if (Index == 12) {
-			  Index = 0;
-		  }
+			  Index = 0;	}									// Reset index if 12 max array length is met
+		  GPIOC->ODR |= 1<<9;
 	  } else {
-		  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);
-		  TIM2->CR1 ^= 1UL;
+		  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);	// Turn on LED
+		  TIM2->CR1 ^= 1UL;										// Toggle on and off the PWM generation
+		  GPIOC->ODR ^= 1<<9;
 	  }
-	  for (int i; i < 100000; i++);
+	  for (int i = 0; i < 300000; i++);
+	  //HAL_Delay(300000);										// delay for debouncing the button
   }
   /* USER CODE END 3 */
 }
@@ -315,10 +318,16 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_Init(LD2_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
-  GPIO_InitStruct.Pin = ALARM_Pin;				// configuration for alarm disable button
+  GPIO_InitStruct.Pin = ALARM_Pin;					// configuration for alarm disable button
   GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(ALARM_GPIO_Port, &GPIO_InitStruct);
+
+  GPIO_InitStruct.Pin = LDA_Pin;					// configuration for alarm LED
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(LDA_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE END MX_GPIO_Init_2 */
 }
