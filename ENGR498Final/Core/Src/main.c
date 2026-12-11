@@ -24,6 +24,7 @@
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
 #include <string.h>
+#include "phase_tracker.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -89,6 +90,8 @@ const osEventFlagsAttr_t alarmEvents_attributes = {
 };
 /* USER CODE BEGIN PV */
 volatile uint16_t g_rate_x10 = 0;
+volatile uint8_t  g_apnea    = 0;
+volatile int16_t  g_wave     = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -531,7 +534,83 @@ static void MX_GPIO_Init(void)
 void StartSensorTask(void *argument)
 {
   /* USER CODE BEGIN 5 */
+  PhaseTracker tracker;          /* Gavin's code: turns I/Q into chest movement */
+  float i_dc = 0, q_dc = 0;      /* the radar's steady DC level */
+  float drift = 0;               /* slow wander in the chest reading */
+  int   first = 1;               /* 1 until the first reading */
+  int   inhale = 0;              /* 1 = signal is on the "breathing in" side */
+  uint32_t last_breath = 0;      /* time of the last breath in ms (0 = none yet) */
+  uint32_t tick;
 
+  PhaseTracker_init(&tracker, 0.0f, 0.0f);
+  HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED);
+  tick = osKernelGetTickCount();
+
+  for (;;)
+  {
+    /* ===== 1. Read the radar: 20 readings, 5 ms apart = 0.1 s ===== */
+    uint32_t sum_i = 0, sum_q = 0;
+    for (int n = 0; n < 20; n++)
+    {
+      HAL_ADC_Start(&hadc1);
+      HAL_ADC_PollForConversion(&hadc1, 10);
+      sum_i += HAL_ADC_GetValue(&hadc1);        /* PA0 = I */
+      HAL_ADC_PollForConversion(&hadc1, 10);
+      sum_q += HAL_ADC_GetValue(&hadc1);        /* PA1 = Q */
+      tick += 5;
+      osDelayUntil(tick);
+    }
+    float i = sum_i / 20.0f * 0.05035f;         /* average, in millivolts */
+    float q = sum_q / 20.0f * 0.05035f;
+
+    /* ===== 2. Remove the radar's DC level ===== */
+    if (first) { i_dc = i; q_dc = q; first = 0; }
+    i_dc += 0.01f * (i - i_dc);
+    q_dc += 0.01f * (q - q_dc);
+
+    /* ===== 3. Gavin's code: I/Q -> chest movement in mm ===== */
+    float chest = PhaseTracker_process(&tracker, i - i_dc, q - q_dc);
+
+    /* ===== 4. Remove slow wander, keep the breathing ===== */
+    drift += 0.06f * (chest - drift);
+    float breath = chest - drift;
+    int w = (int)(breath * 3.0f);    /* about 3 mm of breathing = 20 */
+    if (w >  20) w =  20;            /* keep it on screen */
+    if (w < -20) w = -20;
+    g_wave = w;
+
+    /* ===== 5. Detect each breath ===== */
+    uint32_t now = osKernelGetTickCount();      /* time in ms */
+
+    if (inhale == 0 && breath > 0.3f)           /* went above +0.3 mm = a breath */
+    {
+      inhale = 1;
+      uint32_t gap = now - last_breath;         /* ms since the last breath */
+      if (gap > 1500)                           /* ignore wobbles under 1.5 s apart */
+      {
+        if (last_breath != 0 && gap < 10000)
+        {
+          g_rate_x10 = 600000 / gap;            /* 4000 ms apart -> 150 = 15.0 bpm */
+        }
+        last_breath = now;
+      }
+    }
+    else if (inhale == 1 && breath < -0.3f)     /* went below -0.3 mm = breathed out */
+    {
+      inhale = 0;
+    }
+
+    /* ===== 6. Apnea: no breath for 10 seconds ===== */
+    if (last_breath != 0 && now - last_breath > 10000)
+    {
+      g_apnea = 1;
+      g_rate_x10 = 0;
+    }
+    else
+    {
+      g_apnea = 0;
+    }
+  }
   /* USER CODE END 5 */
 }
 
@@ -563,36 +642,56 @@ void StartAlarmTask(void *argument)
 void StartTermTask(void *argument)
 {
   /* USER CODE BEGIN StartTermTask */
-	char msg[100];
-	uint16_t history[6] = {0};
-	uint8_t count = 0;
-	uint8_t next = 0;
+  char msg[100];
+  uint16_t history[6] = {0};
+  uint8_t count = 0;
+  uint8_t next = 0;
+  uint8_t lines = 0;               /* counts graph lines: 50 lines = 10 s */
 
-	snprintf(msg, sizeof(msg), "\r\n ---Respiration Monitor--- \r\n");
-	HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
+  snprintf(msg, sizeof(msg), "\r\n ---Respiration Monitor--- \r\n");
+  HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
 
-  /* Infinite loop */
   for(;;)
   {
-    osDelay(10000);
+    osDelay(200);                    /* 5 lines per second */
 
-    history[next] = g_rate_x10;
-    next = (next + 1) % 6;
-    if (count < 6) count++;
-
-    uint32_t sum = 0;
-    for (uint8_t i = 0; i < count; i++){
-    	sum += history[i];
+    /* ---- Graph: spaces, then a star ---- */
+    int col = g_wave + 20;           /* -20..+20  ->  0..40 */
+    int k;
+    for (k = 0; k < col; k++)
+    {
+      msg[k] = ' ';                  /* put 'col' spaces */
     }
-    uint16_t avg = sum/count;
+    msg[k]     = '*';                /* then the star */
+    msg[k + 1] = '\r';               /* back to the start of the line */
+    msg[k + 2] = '\n';               /* move to a new line */
+    HAL_UART_Transmit(&huart2, (uint8_t *)msg, k + 3, 100);
 
-    uint32_t seconds = osKernelGetTickCount() / 1000;
-    snprintf(msg, sizeof(msg), "[%4lu s] Average breath rate (last %d seconds): %d.%d bpm %s\r\n",
-    		(unsigned long)seconds,
-    		count * 10,
-    		avg / 10, avg % 10,
-    		(avg > 0 && avg < 130) ? "  ** WARNING: LOW **" : "");
-    //HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
+    /* ---- Every 10 s: the average rate (same as before) ---- */
+    lines++;
+    if (lines >= 50)
+    {
+      lines = 0;
+
+      history[next] = g_rate_x10;
+      next = (next + 1) % 6;
+      if (count < 6) count++;
+
+      uint32_t sum = 0;
+      for (uint8_t i = 0; i < count; i++)
+      {
+        sum += history[i];
+      }
+      uint16_t avg = sum/count;
+
+      uint32_t seconds = osKernelGetTickCount() / 1000;
+      snprintf(msg, sizeof(msg), "[%4lu s] Average breath rate (last %d seconds): %d.%d bpm %s\r\n",
+               (unsigned long)seconds,
+               count * 10,
+               avg / 10, avg % 10,
+               (avg > 0 && avg < 130) ? "  ** WARNING: LOW **" : "");
+      HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
+    }
   }
   /* USER CODE END StartTermTask */
 }
