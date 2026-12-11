@@ -49,6 +49,8 @@ extern "C" {
 
 /* USER CODE END EM */
 
+void HAL_TIM_MspPostInit(TIM_HandleTypeDef *htim);
+
 /* Exported functions prototypes ---------------------------------------------*/
 void Error_Handler(void);
 
@@ -74,7 +76,10 @@ void Error_Handler(void);
 #define SWO_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
-
+#define ALARM_Pin GPIO_PIN_8			// define for PA8, alarm disable button
+#define ALARM_GPIO_Port GPIOA
+#define LDA_Pin GPIO_PIN_9				// define for PC9, alarm LED
+#define LDA_GPIO_Port GPIOC
 /* USER CODE END Private defines */
 
 #ifdef __cplusplus

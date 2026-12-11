@@ -45,10 +45,7 @@
 /* Private variables ---------------------------------------------------------*/
 ADC_HandleTypeDef hadc1;
 
-DAC_HandleTypeDef hdac1;
-DMA_HandleTypeDef hdma_dac_ch1;
-
-TIM_HandleTypeDef htim7;
+TIM_HandleTypeDef htim2;
 
 UART_HandleTypeDef huart2;
 
@@ -92,16 +89,21 @@ const osEventFlagsAttr_t alarmEvents_attributes = {
 volatile uint16_t g_rate_x10 = 0;
 volatile uint8_t  g_apnea    = 0;
 volatile int16_t  g_wave     = 0;
+uint32_t Alarm_Frequency[12] = {523, 554, 587, 622, 659, 698, 739, 783, 830, 880, 932, 987};
+							// Alarm Frequencies (C4->B4)
+uint32_t Index = 0;			// To index through different frequencies
+
+//uint8_t NoteIndex = 0;
+
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
-static void MX_DMA_Init(void);
 static void MX_ADC1_Init(void);
-static void MX_DAC1_Init(void);
-static void MX_TIM7_Init(void);
 static void MX_USART2_UART_Init(void);
+static void MX_TIM2_Init(void);
 void StartSensorTask(void *argument);
 void StartAlarmTask(void *argument);
 void StartTermTask(void *argument);
@@ -112,7 +114,21 @@ void StartTermTask(void *argument);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+static void Tone(uint32_t Alarm_Frequency, uint32_t Length) {
+    TIM2->ARR = (1000000UL / Alarm_Frequency) - 1; 		// set frequency
+    TIM2->CCR1 = (TIM2->ARR / 2); 						// set Duty 50%
+    osDelay(Length);  									// Wait for length  (was HAL_Delay)
+}
 
+static void Buzzer_On(void){
+	TIM2->CCMR1 &= ~(0b111 << 4);
+	TIM2->CCMR1 |= 6UL << 4;
+}
+
+static void Buzzer_Off(void){
+	TIM2->CCMR1 &= ~(0b111 << 4);
+	TIM2->CCMR1 |= 4UL << 4;
+}
 /* USER CODE END 0 */
 
 /**
@@ -144,11 +160,9 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  MX_DMA_Init();
   MX_ADC1_Init();
-  MX_DAC1_Init();
-  MX_TIM7_Init();
   MX_USART2_UART_Init();
+  MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
 
   /* USER CODE END 2 */
@@ -346,83 +360,68 @@ static void MX_ADC1_Init(void)
 }
 
 /**
-  * @brief DAC1 Initialization Function
+  * @brief TIM2 Initialization Function
   * @param None
   * @retval None
   */
-static void MX_DAC1_Init(void)
+static void MX_TIM2_Init(void)
 {
 
-  /* USER CODE BEGIN DAC1_Init 0 */
+  /* USER CODE BEGIN TIM2_Init 0 */
 
-  /* USER CODE END DAC1_Init 0 */
+  /* USER CODE END TIM2_Init 0 */
 
-  DAC_ChannelConfTypeDef sConfig = {0};
-
-  /* USER CODE BEGIN DAC1_Init 1 */
-
-  /* USER CODE END DAC1_Init 1 */
-
-  /** DAC Initialization
-  */
-  hdac1.Instance = DAC1;
-  if (HAL_DAC_Init(&hdac1) != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /** DAC channel OUT1 config
-  */
-  sConfig.DAC_SampleAndHold = DAC_SAMPLEANDHOLD_DISABLE;
-  sConfig.DAC_Trigger = DAC_TRIGGER_T7_TRGO;
-  sConfig.DAC_OutputBuffer = DAC_OUTPUTBUFFER_ENABLE;
-  sConfig.DAC_ConnectOnChipPeripheral = DAC_CHIPCONNECT_DISABLE;
-  sConfig.DAC_UserTrimming = DAC_TRIMMING_FACTORY;
-  if (HAL_DAC_ConfigChannel(&hdac1, &sConfig, DAC_CHANNEL_1) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN DAC1_Init 2 */
-
-  /* USER CODE END DAC1_Init 2 */
-
-}
-
-/**
-  * @brief TIM7 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_TIM7_Init(void)
-{
-
-  /* USER CODE BEGIN TIM7_Init 0 */
-
-  /* USER CODE END TIM7_Init 0 */
-
+  TIM_ClockConfigTypeDef sClockSourceConfig = {0};
   TIM_MasterConfigTypeDef sMasterConfig = {0};
+  TIM_OC_InitTypeDef sConfigOC = {0};
 
-  /* USER CODE BEGIN TIM7_Init 1 */
+  /* USER CODE BEGIN TIM2_Init 1 */
 
-  /* USER CODE END TIM7_Init 1 */
-  htim7.Instance = TIM7;
-  htim7.Init.Prescaler = 0;
-  htim7.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim7.Init.Period = 19999;
-  htim7.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  if (HAL_TIM_Base_Init(&htim7) != HAL_OK)
+  /* USER CODE END TIM2_Init 1 */
+  htim2.Instance = TIM2;
+  htim2.Init.Prescaler = 79;
+  htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim2.Init.Period = 65535;
+  htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
+  if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
   {
     Error_Handler();
   }
-  sMasterConfig.MasterOutputTrigger = TIM_TRGO_UPDATE;
+  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
+  if (HAL_TIM_ConfigClockSource(&htim2, &sClockSourceConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_TIM_PWM_Init(&htim2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
   sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
-  if (HAL_TIMEx_MasterConfigSynchronization(&htim7, &sMasterConfig) != HAL_OK)
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim2, &sMasterConfig) != HAL_OK)
   {
     Error_Handler();
   }
-  /* USER CODE BEGIN TIM7_Init 2 */
+  sConfigOC.OCMode = TIM_OCMODE_PWM1;
+  sConfigOC.Pulse = 0;
+  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
+  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
+  if (HAL_TIM_PWM_ConfigChannel(&htim2, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM2_Init 2 */
+  // PSC 8000
+  // ARR 15
+  TIM2->CCMR1 &= ~(1UL<<16);
+  TIM2->CCMR1 &= ~(0b111<<4);
+  TIM2->CCMR1 |= 3UL<<4;
 
-  /* USER CODE END TIM7_Init 2 */
+  TIM2->CCER |= 1UL;
+  TIM2->CR1 |= 1UL;
+  /* USER CODE END TIM2_Init 2 */
+  HAL_TIM_MspPostInit(&htim2);
 
 }
 
@@ -458,22 +457,6 @@ static void MX_USART2_UART_Init(void)
   /* USER CODE BEGIN USART2_Init 2 */
 
   /* USER CODE END USART2_Init 2 */
-
-}
-
-/**
-  * Enable DMA controller clock
-  */
-static void MX_DMA_Init(void)
-{
-
-  /* DMA controller clock enable */
-  __HAL_RCC_DMA1_CLK_ENABLE();
-
-  /* DMA interrupt init */
-  /* DMA1_Channel3_IRQn interrupt configuration */
-  HAL_NVIC_SetPriority(DMA1_Channel3_IRQn, 5, 0);
-  HAL_NVIC_EnableIRQ(DMA1_Channel3_IRQn);
 
 }
 
@@ -516,6 +499,16 @@ static void MX_GPIO_Init(void)
   HAL_NVIC_EnableIRQ(B1_EXTI_IRQn);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
+  GPIO_InitStruct.Pin = ALARM_Pin;					// configuration for alarm disable button
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(ALARM_GPIO_Port, &GPIO_InitStruct);
+
+  GPIO_InitStruct.Pin = LDA_Pin;					// configuration for alarm LED
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(LDA_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE END MX_GPIO_Init_2 */
 }
@@ -534,12 +527,12 @@ static void MX_GPIO_Init(void)
 void StartSensorTask(void *argument)
 {
   /* USER CODE BEGIN 5 */
-  PhaseTracker tracker;          /* Gavin's code: turns I/Q into chest movement */
-  float i_dc = 0, q_dc = 0;      /* the radar's steady DC level */
-  float drift = 0;               /* slow wander in the chest reading */
-  int   first = 1;               /* 1 until the first reading */
-  int   inhale = 0;              /* 1 = signal is on the "breathing in" side */
-  uint32_t last_breath = 0;      /* time of the last breath in ms (0 = none yet) */
+  PhaseTracker tracker;
+  float i_dc = 0, q_dc = 0;
+  float drift = 0;
+  int   first = 1;
+  int   inhale = 0;
+  uint32_t last_breath = 0;
   uint32_t tick;
 
   PhaseTracker_init(&tracker, 0.0f, 0.0f);
@@ -548,59 +541,59 @@ void StartSensorTask(void *argument)
 
   for (;;)
   {
-    /* ===== 1. Read the radar: 20 readings, 5 ms apart = 0.1 s ===== */
+    // Read radar
     uint32_t sum_i = 0, sum_q = 0;
     for (int n = 0; n < 20; n++)
     {
       HAL_ADC_Start(&hadc1);
       HAL_ADC_PollForConversion(&hadc1, 10);
-      sum_i += HAL_ADC_GetValue(&hadc1);        /* PA0 = I */
+      sum_i += HAL_ADC_GetValue(&hadc1);        // I
       HAL_ADC_PollForConversion(&hadc1, 10);
-      sum_q += HAL_ADC_GetValue(&hadc1);        /* PA1 = Q */
+      sum_q += HAL_ADC_GetValue(&hadc1);        // I
       tick += 5;
       osDelayUntil(tick);
     }
-    float i = sum_i / 20.0f * 0.05035f;         /* average, in millivolts */
+    float i = sum_i / 20.0f * 0.05035f;         //mV
     float q = sum_q / 20.0f * 0.05035f;
 
-    /* ===== 2. Remove the radar's DC level ===== */
+   // remove offset
     if (first) { i_dc = i; q_dc = q; first = 0; }
     i_dc += 0.01f * (i - i_dc);
     q_dc += 0.01f * (q - q_dc);
 
-    /* ===== 3. Gavin's code: I/Q -> chest movement in mm ===== */
+
     float chest = PhaseTracker_process(&tracker, i - i_dc, q - q_dc);
 
-    /* ===== 4. Remove slow wander, keep the breathing ===== */
+    // end drift
     drift += 0.06f * (chest - drift);
     float breath = chest - drift;
-    int w = (int)(breath * 3.0f);    /* about 3 mm of breathing = 20 */
-    if (w >  20) w =  20;            /* keep it on screen */
+    int w = (int)(breath * 3.0f);
+    if (w >  20) w =  20;
     if (w < -20) w = -20;
     g_wave = w;
 
-    /* ===== 5. Detect each breath ===== */
-    uint32_t now = osKernelGetTickCount();      /* time in ms */
 
-    if (inhale == 0 && breath > 0.3f)           /* went above +0.3 mm = a breath */
+    uint32_t now = osKernelGetTickCount();      // ms
+
+    if (inhale == 0 && breath > 1.0f)
     {
       inhale = 1;
-      uint32_t gap = now - last_breath;         /* ms since the last breath */
-      if (gap > 1500)                           /* ignore wobbles under 1.5 s apart */
+      uint32_t gap = now - last_breath;
+      if (gap > 1500)
       {
         if (last_breath != 0 && gap < 10000)
         {
-          g_rate_x10 = 600000 / gap;            /* 4000 ms apart -> 150 = 15.0 bpm */
+          g_rate_x10 = 600000 / gap;
         }
         last_breath = now;
       }
     }
-    else if (inhale == 1 && breath < -0.3f)     /* went below -0.3 mm = breathed out */
+    else if (inhale == 1 && breath < -1.0f)
     {
       inhale = 0;
     }
 
-    /* ===== 6. Apnea: no breath for 10 seconds ===== */
+
     if (last_breath != 0 && now - last_breath > 10000)
     {
       g_apnea = 1;
@@ -624,11 +617,36 @@ void StartSensorTask(void *argument)
 void StartAlarmTask(void *argument)
 {
   /* USER CODE BEGIN StartAlarmTask */
-  /* Infinite loop */
-  for(;;)
-  {
-    osDelay(1);
-  }
+uint8_t silenced = 0;
+uint8_t alarm_on = 0;
+
+for (;;){
+
+	if ((GPIOA->IDR & (1UL << 8)) == 0){
+		silenced = 1;
+		alarm_on = 0;
+	}
+
+	if (g_apnea == 0){
+		silenced = 0;
+	}
+
+	if (g_apnea == 1 && silenced == 0){
+		alarm_on = 1;
+	}
+
+	if (alarm_on == 1){
+		Buzzer_On();
+		GPIOC->ODR |= (1UL << 9);
+		Tone(Alarm_Frequency[Index++], 50);
+		if (Index >= 12) Index = 0;
+	}
+	else{
+		Buzzer_Off();
+		GPIOC->ODR &= ~(1UL << 9);
+		osDelay(50);
+	}
+}
   /* USER CODE END StartAlarmTask */
 }
 
@@ -646,28 +664,28 @@ void StartTermTask(void *argument)
   uint16_t history[6] = {0};
   uint8_t count = 0;
   uint8_t next = 0;
-  uint8_t lines = 0;               /* counts graph lines: 50 lines = 10 s */
+  uint8_t lines = 0;
 
   snprintf(msg, sizeof(msg), "\r\n ---Respiration Monitor--- \r\n");
   HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
 
   for(;;)
   {
-    osDelay(200);                    /* 5 lines per second */
+    osDelay(200);
 
-    /* ---- Graph: spaces, then a star ---- */
-    int col = g_wave + 20;           /* -20..+20  ->  0..40 */
+
+    int col = g_wave + 20;
     int k;
     for (k = 0; k < col; k++)
     {
-      msg[k] = ' ';                  /* put 'col' spaces */
+      msg[k] = ' ';
     }
-    msg[k]     = '*';                /* then the star */
-    msg[k + 1] = '\r';               /* back to the start of the line */
-    msg[k + 2] = '\n';               /* move to a new line */
+    msg[k]     = '*';
+    msg[k + 1] = '\r';
+    msg[k + 2] = '\n';
     HAL_UART_Transmit(&huart2, (uint8_t *)msg, k + 3, 100);
 
-    /* ---- Every 10 s: the average rate (same as before) ---- */
+
     lines++;
     if (lines >= 50)
     {
