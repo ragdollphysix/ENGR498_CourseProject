@@ -48,6 +48,7 @@ ADC_HandleTypeDef hadc1;
 TIM_HandleTypeDef htim2;
 
 UART_HandleTypeDef huart2;
+DMA_HandleTypeDef hdma_usart2_tx;
 
 /* Definitions for sensorTask */
 osThreadId_t sensorTaskHandle;
@@ -101,6 +102,7 @@ uint32_t Index = 0;			// To index through different frequencies
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
+static void MX_DMA_Init(void);
 static void MX_ADC1_Init(void);
 static void MX_USART2_UART_Init(void);
 static void MX_TIM2_Init(void);
@@ -160,6 +162,7 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_DMA_Init();
   MX_ADC1_Init();
   MX_USART2_UART_Init();
   MX_TIM2_Init();
@@ -461,6 +464,22 @@ static void MX_USART2_UART_Init(void)
 }
 
 /**
+  * Enable DMA controller clock
+  */
+static void MX_DMA_Init(void)
+{
+
+  /* DMA controller clock enable */
+  __HAL_RCC_DMA1_CLK_ENABLE();
+
+  /* DMA interrupt init */
+  /* DMA1_Channel7_IRQn interrupt configuration */
+  HAL_NVIC_SetPriority(DMA1_Channel7_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(DMA1_Channel7_IRQn);
+
+}
+
+/**
   * @brief GPIO Initialization Function
   * @param None
   * @retval None
@@ -667,7 +686,8 @@ void StartTermTask(void *argument)
   uint8_t lines = 0;
 
   snprintf(msg, sizeof(msg), "\r\n ---Respiration Monitor--- \r\n");
-  HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
+  HAL_UART_Transmit_DMA(&huart2, (uint8_t *)msg, strlen(msg));
+  osDelay(10);
 
   for(;;)
   {
@@ -683,7 +703,8 @@ void StartTermTask(void *argument)
     msg[k]     = '*';
     msg[k + 1] = '\r';
     msg[k + 2] = '\n';
-    HAL_UART_Transmit(&huart2, (uint8_t *)msg, k + 3, 100);
+    HAL_UART_Transmit_DMA(&huart2, (uint8_t *)msg, k + 3);
+    osDelay(10);
 
 
     lines++;
@@ -708,7 +729,8 @@ void StartTermTask(void *argument)
                count * 10,
                avg / 10, avg % 10,
                (avg > 0 && avg < 130) ? "  ** WARNING: LOW **" : "");
-      HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
+      HAL_UART_Transmit_DMA(&huart2, (uint8_t *)msg, strlen(msg));
+      osDelay(10);
     }
   }
   /* USER CODE END StartTermTask */
