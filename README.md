@@ -28,7 +28,7 @@ Hardware used is as follows:
 Pin connections are as follows:
 - PA0 - radar I output (through 1k resistor)
 - PA1 - radar Q output (through 1k resistor)
-- PA15 - buzzers (two in series, through 10Ω resistor)
+- PA15 - buzzers (two in parallel, through 10Ω resistor)
 - PC9 - LED (through 1k resistor)
 - PA8 - button (1k pull-up to 3.3V)
 - PA2 / PA3 - USART2 TX / RX to the PC serial terminal over the ST-LINK USB
