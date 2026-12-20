@@ -1,4 +1,4 @@
-# Respiration Monitor with Irregular Breathing Alert
+# Contactless Respiration Monitor with Irregular Breathing Alert
 ## ENGR498_CourseProject
 
 San Francisco State University
@@ -69,6 +69,9 @@ The signal is processed as follows:
 # Limitations
 - person has to stay fairly still
 - radar has a limited range
+
+# Resources
+https://docs.google.com/document/d/1FqPgWp000bjYJKgCIJuSnylXU9pVWBd1XsgnG04JGKk/edit?usp=sharing
 
 # Repository Layout
 - ENGR498Final/Core/Src/main.c - FreeRTOS tasks and signal processing
